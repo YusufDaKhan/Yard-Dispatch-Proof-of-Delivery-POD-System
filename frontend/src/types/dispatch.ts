@@ -49,7 +49,7 @@ export interface VehicleManifestDTO {
   driverName: string | null;
   maxLoadCapacityKg: number;
   activeAssignedWeightKg: number;
-  remainingLoadCapacityKg: number;
+  remainingCapacityKg: number;
   activeTicketCount: number;
   activeTickets: DeliveryTicketDTO[];
 }

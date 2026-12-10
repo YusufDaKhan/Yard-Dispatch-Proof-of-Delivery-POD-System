@@ -3,6 +3,9 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import 'react-native-reanimated';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import NetInfo from '@react-native-community/netinfo';
+import { flushQueue } from '../src/api/offlineQueue';
 
 import { useColorScheme } from '@/components/useColorScheme';
 
@@ -18,6 +21,9 @@ export const unstable_settings = {
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
+
+const queryClient = new QueryClient();
+// Listen for network connectivity changes and flush the offline queue when back online
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
@@ -39,11 +45,28 @@ export default function RootLayout() {
     return null;
   }
 
-  return <RootLayoutNav />;
+  return (
+    <QueryClientProvider client={queryClient}>
+      <RootLayoutNav />
+    </QueryClientProvider>
+  );
 }
 
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
+
+  useEffect(() => {
+    const unsubscribe = NetInfo.addEventListener(async (state) => {
+      if (state.isConnected) {
+        const result = await flushQueue();
+        if (result.synced > 0) {
+          queryClient.invalidateQueries();
+        }
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
@@ -54,3 +77,5 @@ function RootLayoutNav() {
     </ThemeProvider>
   );
 }
+
+
