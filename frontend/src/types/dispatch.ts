@@ -61,9 +61,11 @@ export interface TicketFilters {
 }
 
 export interface CreatePodRequest {
+  deliveryTicketId: number;
   proofOfDelivery: string;
   receivedBy: string;
   receivedSignature?: string | null;
+  receivedDate: string;
   notes?: string | null;
 }
 
