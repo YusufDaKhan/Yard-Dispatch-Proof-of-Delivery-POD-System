@@ -45,3 +45,13 @@ export async function updateTicket(ticket: DeliveryTicketDTO): Promise<void> {
     body: JSON.stringify(ticket),
   });
 }
+
+export async function createTicketItem(
+  payload: Omit<TicketItemDTO, 'id'>
+): Promise<TicketItemDTO> {
+  return apiFetch<TicketItemDTO>('/TicketItems', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
