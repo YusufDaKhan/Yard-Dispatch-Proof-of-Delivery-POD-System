@@ -10,9 +10,11 @@ import {
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { getVehicles, getVehicleManifest } from '@/src/api/vehicles';
+import { useRouter } from 'expo-router';
 
 export default function VehicleManifestScreen() {
   const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(null);
+  const router = useRouter();
 
   const vehiclesQuery = useQuery({
     queryKey: ['vehicles'],
@@ -174,7 +176,16 @@ export default function VehicleManifestScreen() {
             </View>
           ) : (
             activeTickets.map((ticket) => (
-              <View key={ticket.id} style={styles.ticketCard}>
+              <Pressable 
+              key={ticket.id} 
+              style={({ pressed }) => [styles.ticketCard, pressed && { opacity: 0.85 }]}
+              onPress={() =>
+                router.push({
+                  pathname: '/ticket/[id]',
+                  params: { id: String(ticket.id) },
+                })
+              }
+            >
                 <View style={styles.ticketTopRow}>
                   <Text style={styles.orderNumber}>{ticket.dispatchOrderNumber}</Text>
                   <View style={styles.statusPill}>
@@ -184,7 +195,7 @@ export default function VehicleManifestScreen() {
 
                 <Text style={styles.customerText}>{ticket.customerInfo}</Text>
                 <Text style={styles.addressText}>{ticket.deliveryAddress}</Text>
-              </View>
+              </Pressable>
             ))
           )}
         </>

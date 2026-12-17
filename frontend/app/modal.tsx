@@ -1,10 +1,18 @@
-import { useState, useMemo } from 'react';
-import { useRouter } from 'expo-router';
-import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator } from 'react-native';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getVehicles } from '@/src/api/vehicles';
-import { createTicket, createTicketItem } from '@/src/api/tickets';
-import { ApiError } from '@/src/api/client';
+import { useState, useMemo } from "react";
+import { useRouter } from "expo-router";
+import {
+  View,
+  Text,
+  StyleSheet,
+  TextInput,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+} from "react-native";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { getVehicles } from "@/src/api/vehicles";
+import { createTicket, createTicketItem } from "@/src/api/tickets";
+import { ApiError } from "@/src/api/client";
 
 type DraftLineItem = {
   localId: string;
@@ -16,37 +24,48 @@ type DraftLineItem = {
 export default function CreateTicketModal() {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const [customerInfo, setCustomerInfo] = useState('');
-  const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(null);
+  const [customerInfo, setCustomerInfo] = useState("");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [selectedVehicleId, setSelectedVehicleId] = useState<number | null>(
+    null,
+  );
   const [items, setItems] = useState<DraftLineItem[]>([
-    { localId: '1', itemName: '', quantity: '1', weightKg: '' },
+    { localId: "1", itemName: "", quantity: "1", weightKg: "" },
   ]);
   const [formError, setFormError] = useState<string | null>(null);
 
   const addLineItem = () => {
     setItems((prev) => [
       ...prev,
-      { localId: Date.now().toString(), itemName: '', quantity: '1', weightKg: '' },
+      {
+        localId: Date.now().toString(),
+        itemName: "",
+        quantity: "1",
+        weightKg: "",
+      },
     ]);
   };
 
   const removeLineItem = (localId: string) => {
-    setItems((prev) => (prev.length > 1 ? prev.filter((item) => item.localId !== localId) : prev));
+    setItems((prev) =>
+      prev.length > 1 ? prev.filter((item) => item.localId !== localId) : prev,
+    );
   };
 
   const updateLineItem = (
     localId: string,
-    field: keyof Omit<DraftLineItem, 'localId'>,
-    value: string
+    field: keyof Omit<DraftLineItem, "localId">,
+    value: string,
   ) => {
     setItems((prev) =>
-      prev.map((item) => (item.localId === localId ? { ...item, [field]: value } : item))
+      prev.map((item) =>
+        item.localId === localId ? { ...item, [field]: value } : item,
+      ),
     );
   };
 
   const vehiclesQuery = useQuery({
-    queryKey: ['vehicles'],
+    queryKey: ["vehicles"],
     queryFn: getVehicles,
   });
 
@@ -58,16 +77,14 @@ export default function CreateTicketModal() {
     }, 0);
   }, [items]);
 
-
   const selectedVehicle = useMemo(() => {
     if (selectedVehicleId == null) return null;
     return vehiclesQuery.data?.find((v) => v.id == selectedVehicleId) ?? null;
-  },[vehiclesQuery.data, selectedVehicleId]);
+  }, [vehiclesQuery.data, selectedVehicleId]);
 
-
-  const isOverweight = 
-    selectedVehicle !== null && totalWeightKg > selectedVehicle.maxLoadCapacityKg;
-
+  const isOverweight =
+    selectedVehicle !== null &&
+    totalWeightKg > selectedVehicle.maxLoadCapacityKg;
 
   const createMutation = useMutation({
     mutationFn: async (validItems: DraftLineItem[]) => {
@@ -75,7 +92,7 @@ export default function CreateTicketModal() {
         customerInfo: customerInfo.trim(),
         deliveryAddress: deliveryAddress.trim(),
         vehicleId: selectedVehicleId,
-        status: selectedVehicleId ? 'Assigned' : 'Created',
+        status: selectedVehicleId ? "Assigned" : "Created",
       });
 
       for (const item of validItems) {
@@ -90,33 +107,32 @@ export default function CreateTicketModal() {
       return createdTicket;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['tickets'] });
+      queryClient.invalidateQueries({ queryKey: ["tickets"] });
       router.back();
     },
     onError: (err) => {
       if (err instanceof ApiError) {
         setFormError(err.problem?.detail || err.message);
       } else {
-        setFormError('Failed to create ticket. Check your connection and try again.');
+        setFormError(
+          "Failed to create ticket. Check your connection and try again.",
+        );
       }
     },
   });
 
   const handleSubmit = () => {
-    
     setFormError(null);
 
-    
     if (!customerInfo.trim()) {
-      setFormError('Customer info is required.');
+      setFormError("Customer info is required.");
       return;
     }
     if (!deliveryAddress.trim()) {
-      setFormError('Delivery address is required.');
+      setFormError("Delivery address is required.");
       return;
     }
 
-    
     const hasInvalidItem = items.some((item) => {
       const qty = parseInt(item.quantity, 10) || 0;
       const weight = parseFloat(item.weightKg) || 0;
@@ -124,23 +140,22 @@ export default function CreateTicketModal() {
     });
 
     if (hasInvalidItem) {
-      setFormError('Each line item needs a name, quantity above 0, and weight above 0 kg.');
-      return;
-    }
-
-    
-    if (isOverweight && selectedVehicle) {
       setFormError(
-        `Total weight (${totalWeightKg} kg) exceeds ${selectedVehicle.licensePlate}'s max capacity (${selectedVehicle.maxLoadCapacityKg} kg).`
+        "Each line item needs a name, quantity above 0, and weight above 0 kg.",
       );
       return;
     }
 
-   
+    if (isOverweight && selectedVehicle) {
+      setFormError(
+        `Total weight (${totalWeightKg} kg) exceeds ${selectedVehicle.licensePlate}'s max capacity (${selectedVehicle.maxLoadCapacityKg} kg).`,
+      );
+      return;
+    }
+
     createMutation.mutate(items);
   };
 
-  
   return (
     <ScrollView
       style={styles.container}
@@ -186,7 +201,12 @@ export default function CreateTicketModal() {
           onPress={() => setSelectedVehicleId(null)}
           style={[styles.chip, selectedVehicleId === null && styles.chipActive]}
         >
-          <Text style={[styles.chipText, selectedVehicleId === null && styles.chipTextActive]}>
+          <Text
+            style={[
+              styles.chipText,
+              selectedVehicleId === null && styles.chipTextActive,
+            ]}
+          >
             Unassigned
           </Text>
         </Pressable>
@@ -199,7 +219,9 @@ export default function CreateTicketModal() {
               onPress={() => setSelectedVehicleId(vehicle.id)}
               style={[styles.chip, isActive && styles.chipActive]}
             >
-              <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
+              <Text
+                style={[styles.chipText, isActive && styles.chipTextActive]}
+              >
                 {vehicle.licensePlate} ({vehicle.maxLoadCapacityKg} kg)
               </Text>
             </Pressable>
@@ -228,7 +250,9 @@ export default function CreateTicketModal() {
 
           <TextInput
             value={item.itemName}
-            onChangeText={(val) => updateLineItem(item.localId, 'itemName', val)}
+            onChangeText={(val) =>
+              updateLineItem(item.localId, "itemName", val)
+            }
             placeholder="Item description (e.g. Cement Bags 50kg)"
             placeholderTextColor="#94A3B8"
             style={styles.input}
@@ -239,7 +263,9 @@ export default function CreateTicketModal() {
               <Text style={styles.subLabel}>Qty</Text>
               <TextInput
                 value={item.quantity}
-                onChangeText={(val) => updateLineItem(item.localId, 'quantity', val)}
+                onChangeText={(val) =>
+                  updateLineItem(item.localId, "quantity", val)
+                }
                 keyboardType="number-pad"
                 placeholder="1"
                 placeholderTextColor="#94A3B8"
@@ -251,7 +277,9 @@ export default function CreateTicketModal() {
               <Text style={styles.subLabel}>Unit Weight (kg)</Text>
               <TextInput
                 value={item.weightKg}
-                onChangeText={(val) => updateLineItem(item.localId, 'weightKg', val)}
+                onChangeText={(val) =>
+                  updateLineItem(item.localId, "weightKg", val)
+                }
                 keyboardType="decimal-pad"
                 placeholder="0.0"
                 placeholderTextColor="#94A3B8"
@@ -263,10 +291,19 @@ export default function CreateTicketModal() {
       ))}
 
       {/* Section 4: Live Load Summary, Errors & Submit */}
-      <View style={[styles.summaryBox, isOverweight && styles.summaryBoxOverweight]}>
-        <Text style={[styles.summaryText, isOverweight && styles.summaryTextOverweight]}>
+      <View
+        style={[styles.summaryBox, isOverweight && styles.summaryBoxOverweight]}
+      >
+        <Text
+          style={[
+            styles.summaryText,
+            isOverweight && styles.summaryTextOverweight,
+          ]}
+        >
           Total Ticket Load: {totalWeightKg} kg
-          {selectedVehicle ? ` / ${selectedVehicle.maxLoadCapacityKg} kg max` : ' (Unassigned)'}
+          {selectedVehicle
+            ? ` / ${selectedVehicle.maxLoadCapacityKg} kg max`
+            : " (Unassigned)"}
         </Text>
       </View>
 
@@ -275,7 +312,8 @@ export default function CreateTicketModal() {
       <Pressable
         style={[
           styles.submitButton,
-          (createMutation.isPending || isOverweight) && styles.submitButtonDisabled,
+          (createMutation.isPending || isOverweight) &&
+            styles.submitButtonDisabled,
         ]}
         disabled={createMutation.isPending}
         onPress={handleSubmit}
@@ -293,49 +331,49 @@ export default function CreateTicketModal() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: "#F8FAFC",
   },
   content: {
     padding: 16,
     paddingBottom: 40,
   },
   headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: 16,
   },
   title: {
     fontSize: 22,
-    fontWeight: '700',
-    color: '#0F172A',
+    fontWeight: "700",
+    color: "#0F172A",
   },
   cancelText: {
     fontSize: 15,
-    fontWeight: '600',
-    color: '#64748B',
+    fontWeight: "600",
+    color: "#64748B",
   },
   label: {
     fontSize: 14,
-    fontWeight: '700',
-    color: '#1E293B',
+    fontWeight: "700",
+    color: "#1E293B",
     marginBottom: 6,
   },
   subLabel: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#475569',
+    fontWeight: "600",
+    color: "#475569",
     marginBottom: 4,
   },
   input: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: "#CBD5E1",
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-    color: '#0F172A',
+    color: "#0F172A",
     marginBottom: 12,
   },
   chipRow: {
@@ -346,112 +384,112 @@ const styles = StyleSheet.create({
     paddingRight: 16,
   },
   chip: {
-    backgroundColor: '#E2E8F0',
+    backgroundColor: "#E2E8F0",
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 16,
     marginRight: 8,
   },
   chipActive: {
-    backgroundColor: '#0F172A',
+    backgroundColor: "#0F172A",
   },
   chipText: {
     fontSize: 13,
-    fontWeight: '600',
-    color: '#334155',
+    fontWeight: "600",
+    color: "#334155",
   },
   chipTextActive: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
   },
   sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: 8,
   },
   addItemButton: {
-    backgroundColor: '#E2E8F0',
+    backgroundColor: "#E2E8F0",
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
   },
   addItemText: {
     fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
+    fontWeight: "700",
+    color: "#0F172A",
   },
   itemCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: "#E2E8F0",
     borderRadius: 12,
     padding: 12,
     marginBottom: 12,
   },
   itemCardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: 8,
   },
   itemIndex: {
     fontSize: 13,
-    fontWeight: '700',
-    color: '#475569',
+    fontWeight: "700",
+    color: "#475569",
   },
   removeText: {
     fontSize: 12,
-    fontWeight: '700',
-    color: '#DC2626',
+    fontWeight: "700",
+    color: "#DC2626",
   },
   rowInputs: {
-    flexDirection: 'row',
+    flexDirection: "row",
     gap: 10,
   },
   halfInput: {
     flex: 1,
   },
   summaryBox: {
-    backgroundColor: '#E2E8F0',
+    backgroundColor: "#E2E8F0",
     padding: 12,
     borderRadius: 10,
     marginBottom: 12,
   },
   summaryBoxOverweight: {
-    backgroundColor: '#FEE2E2',
+    backgroundColor: "#FEE2E2",
     borderWidth: 1,
-    borderColor: '#FCA5A5',
+    borderColor: "#FCA5A5",
   },
   summaryText: {
     fontSize: 14,
-    fontWeight: '700',
-    color: '#0F172A',
-    textAlign: 'center',
+    fontWeight: "700",
+    color: "#0F172A",
+    textAlign: "center",
   },
   summaryTextOverweight: {
-    color: '#991B1B',
+    color: "#991B1B",
   },
   errorBanner: {
-    backgroundColor: '#FEE2E2',
-    color: '#991B1B',
+    backgroundColor: "#FEE2E2",
+    color: "#991B1B",
     padding: 12,
     borderRadius: 10,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
     marginBottom: 12,
   },
   submitButton: {
-    backgroundColor: '#0F172A',
+    backgroundColor: "#0F172A",
     paddingVertical: 14,
     borderRadius: 12,
-    alignItems: 'center',
+    alignItems: "center",
   },
   submitButtonDisabled: {
     opacity: 0.5,
   },
   submitButtonText: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 });
