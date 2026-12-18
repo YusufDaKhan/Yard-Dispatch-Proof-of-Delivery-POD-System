@@ -6,16 +6,16 @@ import {
   ActivityIndicator,
   StyleSheet,
   Pressable,
+  TextInput,
+  Image,
 } from "react-native";
 import { useLocalSearchParams } from "expo-router";
-import {
-  useQuery,
-  useQueryClient,
-  useMutation,
-  QueryClient,
-} from "@tanstack/react-query";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { getTicketById, getTicketItems, updateTicket } from "@/src/api/tickets";
 import { DeliveryTicketDTO, TicketStatus } from "@/src/types/dispatch";
+import { createPodRecord } from "@/src/api/pod";
+import * as ImagePicker from "expo-image-picker";
+import * as Location from "expo-location";
 
 type StatusTransitionConfig = {
   canStartTransit: boolean;
@@ -38,7 +38,7 @@ const STATUS_NEXT_STEPS: Record<TicketStatus, StatusTransitionConfig> = {
     canReturn: false,
     canCapturePod: false,
     isTerminal: false,
-    bannerText: "Ready for depature. Tap start Transit when leaving the yard.",
+    bannerText: "Ready for departure. Tap start Transit when leaving the yard.",
   },
   InTransit: {
     canStartTransit: false,
@@ -82,6 +82,92 @@ const STATUS_NEXT_STEPS: Record<TicketStatus, StatusTransitionConfig> = {
 export default function TicketDetailScreen() {
   const queryClient = useQueryClient();
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
+
+  // pod state hooks
+  const [recipientName, setRecipientName] = useState("");
+  const [podNotes, setPodNotes] = useState("");
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [coords, setCoords] = useState<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
+  const [podError, setPodError] = useState<string | null>(null);
+
+  const handleTakePhoto = async () => {
+    setPodError(null);
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      setPodError("Access is required in order to Upload Proof Of Delivery");
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({ quality: 0.6 });
+
+    if (!result.canceled && result.assets.length > 0) {
+      setPhotoUri(result.assets[0].uri);
+    }
+  };
+
+  const handleCaptureLocation = async () => {
+    setPodError(null);
+    const foreGroundpermission =
+      await Location.requestForegroundPermissionsAsync();
+    if (!foreGroundpermission.granted) {
+      setPodError("Location required for GPS pin on successful Delivery");
+      return;
+    }
+
+    const location = await Location.getCurrentPositionAsync({});
+    setCoords({
+      latitude: location.coords.latitude,
+      longitude: location.coords.longitude,
+    });
+  };
+
+  const podMutation = useMutation({
+    mutationFn: async () => {
+      if (!recipientName.trim() || !photoUri?.trim()) {
+        throw new Error("Recipient name and photo evidence required");
+      }
+
+      const gpsLine = coords
+        ? `GPS: ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
+        : "";
+      const combinedNotes = [podNotes.trim(), gpsLine]
+        .filter(Boolean)
+        .join("\n");
+
+      return await createPodRecord({
+        deliveryTicketId: Number(rawId),
+        receivedBy: recipientName.trim(),
+        receivedDate: new Date().toISOString(),
+        proofOfDelivery: photoUri.trim(),
+        notes: combinedNotes,
+        receivedSignature: undefined,
+      });
+    },
+    onSuccess: async () => {
+      setPodError(null);
+      setFeedbackBanner("Proof of Delivery Recorded");
+      setRecipientName("");
+      setPodNotes("");
+      setPhotoUri(null);
+      setCoords(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["ticket", rawId] }),
+        queryClient.invalidateQueries({ queryKey: ["tickets"] }),
+        queryClient.invalidateQueries({ queryKey: ["vehicleManifest"] }),
+      ]);
+    },
+    onError: (err) => {
+      setPodError(
+        err instanceof Error
+          ? err.message
+          : "Failed to submit Proof of Delivery",
+      );
+    },
+  });
+
   const { id } = useLocalSearchParams<{ id: string }>();
   const rawId = Array.isArray(id) ? id[0] : id;
   const ticketIdNum = Number(rawId);
@@ -156,86 +242,160 @@ export default function TicketDetailScreen() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {/* Ticket Header Card */}
       <View style={styles.card}>
-        {/* Status Progression Card */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Status & Actions</Text>
-          <Text style={styles.bannerText}>{transition.bannerText}</Text>
-
-          {feedbackBanner && (
-            <View style={styles.feedbackBanner}>
-              <Text style={styles.feedbackText}>{feedbackBanner}</Text>
-            </View>
-          )}
-
-          {statusMutation.isError && (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorText}>
-                {statusMutation.error instanceof Error
-                  ? statusMutation.error.message
-                  : "Failed to update ticket status."}
-              </Text>
-            </View>
-          )}
-
-          <View style={styles.buttonRow}>
-            {transition.canStartTransit && (
-              <Pressable
-                style={[
-                  styles.primaryButton,
-                  statusMutation.isPending && styles.buttonDisabled,
-                ]}
-                disabled={statusMutation.isPending}
-                onPress={() => statusMutation.mutate("InTransit")}
-              >
-                <Text style={styles.primaryButtonText}>
-                  {statusMutation.isPending ? "Updating..." : "Start Transit"}
-                </Text>
-              </Pressable>
-            )}
-
-            {transition.canReturn && (
-              <Pressable
-                style={[
-                  styles.dangerButton,
-                  statusMutation.isPending && styles.buttonDisabled,
-                ]}
-                disabled={statusMutation.isPending}
-                onPress={() => statusMutation.mutate("Returned")}
-              >
-                <Text style={styles.dangerButtonText}>
-                  {statusMutation.isPending ? "Updating..." : "Mark Returned"}
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        </View>
-
-        {/* Load Items Card */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Load Items</Text>
-          {itemsQuery.isLoading ? (
-            <ActivityIndicator size="small" color="#0F172A" />
-          ) : (itemsQuery.data ?? []).length === 0 ? (
-            <Text style={styles.emptyText}>
-              No items listed for this ticket.
-            </Text>
-          ) : (
-            (itemsQuery.data ?? []).map((item) => (
-              <View key={item.id} style={styles.itemRow}>
-                <Text style={styles.itemName}>{item.description}</Text>
-                <Text style={styles.itemMeta}>
-                  Qty: {item.quantity} · {item.weightKg} kg
-                </Text>
-              </View>
-            ))
-          )}
-        </View>
         <Text style={styles.orderNumber}>{ticket.dispatchOrderNumber}</Text>
         <Text style={styles.status}>{ticket.status}</Text>
         <Text style={styles.customer}>{ticket.customerInfo}</Text>
         <Text style={styles.address}>{ticket.deliveryAddress}</Text>
       </View>
+
+      {/* Status Progression Card */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Status & Actions</Text>
+        <Text style={styles.bannerText}>{transition.bannerText}</Text>
+
+        {feedbackBanner && (
+          <View style={styles.feedbackBanner}>
+            <Text style={styles.feedbackText}>{feedbackBanner}</Text>
+          </View>
+        )}
+
+        {statusMutation.isError && (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorText}>
+              {statusMutation.error instanceof Error
+                ? statusMutation.error.message
+                : "Failed to update ticket status."}
+            </Text>
+          </View>
+        )}
+
+        <View style={styles.buttonRow}>
+          {transition.canStartTransit && (
+            <Pressable
+              style={[
+                styles.primaryButton,
+                statusMutation.isPending && styles.buttonDisabled,
+              ]}
+              disabled={statusMutation.isPending}
+              onPress={() => statusMutation.mutate("InTransit")}
+            >
+              <Text style={styles.primaryButtonText}>
+                {statusMutation.isPending ? "Updating..." : "Start Transit"}
+              </Text>
+            </Pressable>
+          )}
+
+          {transition.canReturn && (
+            <Pressable
+              style={[
+                styles.dangerButton,
+                statusMutation.isPending && styles.buttonDisabled,
+              ]}
+              disabled={statusMutation.isPending}
+              onPress={() => statusMutation.mutate("Returned")}
+            >
+              <Text style={styles.dangerButtonText}>
+                {statusMutation.isPending ? "Updating..." : "Mark Returned"}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+
+      {/* Load Items Card */}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Load Items</Text>
+        {itemsQuery.isLoading ? (
+          <ActivityIndicator size="small" color="#0F172A" />
+        ) : (itemsQuery.data ?? []).length === 0 ? (
+          <Text style={styles.emptyText}>No items listed for this ticket.</Text>
+        ) : (
+          (itemsQuery.data ?? []).map((item) => (
+            <View key={item.id} style={styles.itemRow}>
+              <Text style={styles.itemName}>{item.itemName}</Text>
+              <Text style={styles.itemMeta}>
+                Qty: {item.quantity} · {item.weightKg} kg
+              </Text>
+            </View>
+          ))
+        )}
+      </View>
+
+      {/* Proof of Delivery Card */}
+      {transition.canCapturePod && (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Proof of Delivery</Text>
+          {podError && (
+            <View style={styles.errorBanner}>
+              <Text style={styles.errorText}>{podError}</Text>
+            </View>
+          )}
+
+          <TextInput
+            style={styles.input}
+            placeholder="Recipient name"
+            value={recipientName}
+            onChangeText={setRecipientName}
+          />
+          <TextInput
+            style={[styles.input, styles.textArea]}
+            placeholder="Delivery notes (optional)"
+            value={podNotes}
+            onChangeText={setPodNotes}
+            multiline
+          />
+
+          <View style={styles.buttonRow}>
+            <Pressable
+              style={[
+                styles.primaryButton,
+                podMutation.isPending && styles.buttonDisabled,
+              ]}
+              disabled={podMutation.isPending}
+              onPress={handleTakePhoto}
+            >
+              <Text style={styles.primaryButtonText}>Take Photo</Text>
+            </Pressable>
+
+            <Pressable
+              style={[
+                styles.primaryButton,
+                podMutation.isPending && styles.buttonDisabled,
+              ]}
+              disabled={podMutation.isPending}
+              onPress={handleCaptureLocation}
+            >
+              <Text style={styles.primaryButtonText}>Capture Location</Text>
+            </Pressable>
+          </View>
+
+          {photoUri && (
+            <Image source={{ uri: photoUri }} style={styles.photoPreview} />
+          )}
+
+          {coords && (
+            <Text style={[styles.itemMeta, { marginTop: 8 }]}>
+              GPS: {coords.latitude.toFixed(5)}, {coords.longitude.toFixed(5)}
+            </Text>
+          )}
+
+          <Pressable
+            style={[
+              styles.primaryButton,
+              { marginTop: 12 },
+              podMutation.isPending && styles.buttonDisabled,
+            ]}
+            disabled={podMutation.isPending}
+            onPress={() => podMutation.mutate()}
+          >
+            <Text style={styles.primaryButtonText}>
+              {podMutation.isPending ? "Submitting..." : "Submit POD"}
+            </Text>
+          </Pressable>
+        </View>
+      )}
     </ScrollView>
   );
 }
@@ -372,5 +532,26 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: "#64748B",
     marginTop: 2,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: "#0F172A",
+    backgroundColor: "#FFFFFF",
+    marginBottom: 12,
+  },
+  textArea: {
+    minHeight: 80,
+    textAlignVertical: "top",
+  },
+  photoPreview: {
+    width: "100%",
+    height: 180,
+    borderRadius: 8,
+    marginTop: 12,
   },
 });
